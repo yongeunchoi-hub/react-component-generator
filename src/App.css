@@ -275,6 +275,7 @@ h2 {
 .btn-remove,
 .btn-copy,
 .example-chip,
+.history-chip,
 .btn-generate {
   border: 2px solid var(--ink);
   border-radius: 0;
@@ -418,8 +419,32 @@ h2 {
   word-break: keep-all;
 }
 
-.example-chip:hover {
+.example-chip:hover,
+.history-chip:hover {
   background: var(--amber);
+}
+
+.history-chip:active {
+  box-shadow: var(--bevel-in);
+  transform: translate(1px, 1px);
+}
+
+.prompt-history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 20px;
+}
+
+.history-chip {
+  max-width: 100%;
+  min-height: 34px;
+  padding: 6px 12px;
+  background: var(--chrome-hi);
+  font-size: 0.84rem;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ---------- status ---------- */
