@@ -763,6 +763,45 @@ h2 {
   line-height: 1.7;
 }
 
+/* ---------- streaming ---------- */
+
+.streaming-card {
+  margin-bottom: 26px;
+}
+
+.streaming-card .loading-bar {
+  margin: 0 12px 12px;
+}
+
+.streaming-code {
+  max-height: 420px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.streaming-caret {
+  display: inline-block;
+  width: 8px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: var(--amber);
+  animation: caret-blink 1s steps(2) infinite;
+}
+
+@keyframes caret-blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .streaming-caret {
+    animation: none;
+  }
+}
+
 /* ---------- responsive ---------- */
 
 @media (max-width: 1080px) {

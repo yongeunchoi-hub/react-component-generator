@@ -12,10 +12,23 @@ const saved = {
 
 const stored = () => JSON.parse(localStorage.getItem(STORAGE_KEYS.components) ?? 'null');
 
+const encoder = new TextEncoder();
+
+// 서버의 NDJSON 스트림 응답을 흉내 낸다.
+const streamResponse = (events: unknown[]) => ({
+  ok: true,
+  body: new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const event of events) controller.enqueue(encoder.encode(JSON.stringify(event) + '\n'));
+      controller.close();
+    },
+  }),
+});
+
 const stubFetchOk = () =>
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => ({ ok: true, json: async () => ({ code: 'render(<B />);' }) })),
+    vi.fn(async () => streamResponse([{ type: 'done', code: 'render(<B />);' }])),
   );
 
 afterEach(() => {
@@ -50,6 +63,89 @@ describe('useComponentGenerator 생성 결과', () => {
 
     expect(ok).toBe(false);
     expect(result.current.error).toBe('키가 잘못되었습니다.');
+  });
+});
+
+describe('useComponentGenerator 스트리밍', () => {
+  it('스트리밍 엔드포인트로 요청한다', async () => {
+    stubFetchOk();
+    const { result } = renderHook(() => useComponentGenerator());
+
+    await act(() => result.current.generate('카드', undefined, 'google'));
+
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe('/api/generate-stream');
+  });
+
+  it('생성 중에는 진행 중인 코드를 streamingCode로 노출한다', async () => {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        body: new ReadableStream<Uint8Array>({ start: (c) => (controller = c) }),
+      })),
+    );
+    const { result } = renderHook(() => useComponentGenerator());
+
+    let pending!: Promise<boolean>;
+    act(() => {
+      pending = result.current.generate('카드', undefined, 'google');
+    });
+    await act(async () => {
+      controller.enqueue(encoder.encode(JSON.stringify({ type: 'progress', code: 'const A' }) + '\n'));
+    });
+
+    await vi.waitFor(() => expect(result.current.streamingCode).toBe('const A'));
+
+    await act(async () => {
+      controller.enqueue(encoder.encode(JSON.stringify({ type: 'done', code: 'render(<A />);' }) + '\n'));
+      controller.close();
+      await pending;
+    });
+  });
+
+  it('생성이 끝나면 streamingCode를 비운다', async () => {
+    stubFetchOk();
+    const { result } = renderHook(() => useComponentGenerator());
+
+    await act(() => result.current.generate('카드', undefined, 'google'));
+
+    expect(result.current.streamingCode).toBe('');
+  });
+
+  it('스트림 도중 error 이벤트가 오면 false를 돌려주고 오류를 기록한다', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        streamResponse([
+          { type: 'progress', code: 'const A' },
+          { type: 'error', error: '생성 중 문제가 생겼습니다.' },
+        ]),
+      ),
+    );
+    const { result } = renderHook(() => useComponentGenerator());
+
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.generate('카드', undefined, 'google');
+    });
+
+    expect(ok).toBe(false);
+    expect(result.current.error).toBe('생성 중 문제가 생겼습니다.');
+    expect(result.current.components).toHaveLength(0);
+  });
+
+  it('done 이벤트 없이 스트림이 끝나면 실패로 처리한다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => streamResponse([{ type: 'progress', code: 'const A' }])));
+    const { result } = renderHook(() => useComponentGenerator());
+
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.generate('카드', undefined, 'google');
+    });
+
+    expect(ok).toBe(false);
+    expect(result.current.components).toHaveLength(0);
   });
 });
 
@@ -105,10 +201,7 @@ describe('useComponentGenerator 영속화', () => {
   });
 
   it('컴포넌트를 생성하면 목록을 저장한다', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({ ok: true, json: async () => ({ code: 'render(<B />);' }) })),
-    );
+    stubFetchOk();
     const { result } = renderHook(() => useComponentGenerator());
 
     await act(() => result.current.generate('새 컴포넌트', undefined, 'google'));
