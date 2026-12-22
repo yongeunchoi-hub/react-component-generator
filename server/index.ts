@@ -3,6 +3,7 @@ import { withModelFallback } from './fallback';
 import { toUserError } from './errors';
 import { extractAnthropicText, extractGoogleText, readTextDeltas, toStreamEvents, withIdleTimeout } from './stream';
 import { parseGenerateRequest, type ParsedRequest } from './request';
+import { isAllowedOrigin } from './origin';
 
 // 우선순위 순서. 앞 모델이 실패하면 다음 모델로 폴백한다.
 const GOOGLE_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash'];
@@ -50,12 +51,6 @@ const GradientButton = () => {
 };
 
 render(<GradientButton />);`;
-
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
-};
 
 type Provider = 'anthropic' | 'google';
 
@@ -203,7 +198,6 @@ const CONNECT_TIMEOUT_MS = 60_000;
 const IDLE_TIMEOUT_MS = 60_000;
 
 const NDJSON_HEADERS = {
-  ...CORS_HEADERS,
   'Content-Type': 'application/x-ndjson; charset=utf-8',
   'Cache-Control': 'no-cache',
 };
@@ -236,7 +230,7 @@ function toNdjsonResponse(deltas: AsyncGenerator<string>, abortUpstream: () => v
 
 function errorResponse(err: unknown): Response {
   const { message, status } = toUserError(err instanceof Error ? err.message : 'Unknown error');
-  return Response.json({ error: message }, { status, headers: CORS_HEADERS });
+  return Response.json({ error: message }, { status });
 }
 
 // /api/generate 와 /api/generate-stream 이 공유하는 요청 검증. 실패하면 응답을 돌려준다.
@@ -248,16 +242,21 @@ async function readGenerateRequest(
   const body = await req.json().catch(() => undefined);
   const parsed = parseGenerateRequest(body, ENV_KEYS);
   if (!parsed.ok) {
-    return Response.json({ error: parsed.error }, { status: parsed.status, headers: CORS_HEADERS });
+    return Response.json({ error: parsed.error }, { status: parsed.status });
   }
   return parsed;
 }
 
 const server = Bun.serve({
+  // 같은 네트워크의 다른 기기가 서버 키를 쓰지 못하도록 루프백에만 바인딩한다.
+  // vite proxy target(vite.config.ts)도 127.0.0.1이어야 한다. localhost는 ::1로 풀릴 수 있다.
+  hostname: '127.0.0.1',
   port: 3002,
   async fetch(req) {
-    if (req.method === 'OPTIONS') {
-      return new Response(null, { headers: CORS_HEADERS });
+    // 프론트는 vite proxy(same-origin)로만 호출하므로 CORS를 열지 않는다. 대신 다른 사이트의 페이지가
+    // 서버 키로 생성을 일으키지 못하도록 로컬 출처가 아닌 Origin은 거부한다.
+    if (!isAllowedOrigin(req.headers.get('origin'))) {
+      return Response.json({ error: 'Forbidden origin' }, { status: 403 });
     }
 
     const url = new URL(req.url);
@@ -270,7 +269,6 @@ const server = Bun.serve({
             google: !!ENV_KEYS.google,
           },
         },
-        { headers: CORS_HEADERS }
       );
     }
 
@@ -287,7 +285,7 @@ const server = Bun.serve({
 
         const code = ensureRenderCall(stripCodeFences(text));
 
-        return Response.json({ code }, { headers: CORS_HEADERS });
+        return Response.json({ code });
       } catch (err) {
         return errorResponse(err);
       }
@@ -337,9 +335,9 @@ const server = Bun.serve({
 
     return Response.json(
       { error: 'Not found' },
-      { status: 404, headers: CORS_HEADERS }
+      { status: 404 }
     );
   },
 });
 
-console.log(`API server running at http://localhost:${server.port}`);
+console.log(`API server running at http://127.0.0.1:${server.port}`);
