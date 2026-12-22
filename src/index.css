@@ -1,0 +1,45 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+:root {
+  color-scheme: light;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --desk: #1d6b6f;
+  --desk-dark: #185a5e;
+  --ink: #17142e;
+}
+
+body {
+  font-family: 'Galmuri11', 'Galmuri9', 'Malgun Gothic', ui-sans-serif, system-ui, sans-serif;
+  font-size: 15px;
+  background-color: var(--desk);
+  background-image:
+    linear-gradient(45deg, var(--desk-dark) 25%, transparent 25%, transparent 75%, var(--desk-dark) 75%),
+    linear-gradient(45deg, var(--desk-dark) 25%, transparent 25%, transparent 75%, var(--desk-dark) 75%);
+  background-size: 4px 4px;
+  background-position:
+    0 0,
+    2px 2px;
+  color: var(--ink);
+  min-height: 100vh;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: #ffc933;
+  color: var(--ink);
+}
