@@ -51,6 +51,8 @@ function App() {
       alert(`${PROVIDER_CONFIG[provider].label} API 키를 입력하거나 .env에 설정해주세요.`);
       return;
     }
+    // 히스토리에는 생성에 성공한 프롬프트만 남긴다. 실패한 요청(잘못된 키, 네트워크 오류)까지 쌓이면
+    // 새로고침 후에도 쓸모없는 항목이 계속 보인다. 재시도는 입력창 내용이 그대로라 다시 쓸 필요가 없다.
     generate(prompt, apiKey || undefined, provider).then((ok) => {
       if (ok) setPromptHistory((prev) => addToHistory(prev, prompt));
     });

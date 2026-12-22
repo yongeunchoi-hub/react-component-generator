@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
+import { MAX_HISTORY } from './promptHistory';
 import {
   STORAGE_KEYS,
+  MAX_COMPONENTS,
   reviveString,
   reviveProvider,
   reviveHistory,
@@ -43,6 +45,18 @@ describe('reviveHistory', () => {
   it('배열이 아니면 null이다', () => {
     expect(reviveHistory('a')).toBeNull();
   });
+
+  it('중복된 항목은 먼저 나온 것만 남긴다', () => {
+    expect(reviveHistory(['a', 'b', 'a', 'c', 'b'])).toEqual(['a', 'b', 'c']);
+  });
+
+  it(`최대 ${MAX_HISTORY}개까지만 남기고 앞쪽(최신)을 우선한다`, () => {
+    const many = Array.from({ length: MAX_HISTORY + 5 }, (_, i) => `p${i}`);
+    const result = reviveHistory(many) ?? [];
+
+    expect(result).toHaveLength(MAX_HISTORY);
+    expect(result[0]).toBe('p0');
+  });
 });
 
 describe('reviveComponents', () => {
@@ -71,5 +85,24 @@ describe('reviveComponents', () => {
 
   it('배열이 아니면 null이다', () => {
     expect(reviveComponents({})).toBeNull();
+  });
+
+  it('id가 중복된 항목은 먼저 나온 것만 남긴다', () => {
+    const result = reviveComponents([
+      valid,
+      { ...valid, prompt: '같은 id의 다른 항목' },
+      { ...valid, id: '2' },
+    ]);
+
+    expect(result?.map((c) => c.id)).toEqual(['1', '2']);
+    expect(result?.[0].prompt).toBe('카드');
+  });
+
+  it(`최대 ${MAX_COMPONENTS}개까지만 남기고 앞쪽(최신)을 우선한다`, () => {
+    const many = Array.from({ length: MAX_COMPONENTS + 5 }, (_, i) => ({ ...valid, id: `c${i}` }));
+    const result = reviveComponents(many) ?? [];
+
+    expect(result).toHaveLength(MAX_COMPONENTS);
+    expect(result[0].id).toBe('c0');
   });
 });

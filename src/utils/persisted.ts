@@ -1,4 +1,5 @@
 import type { GeneratedComponent, Provider } from '../types';
+import { MAX_HISTORY } from './promptHistory';
 
 export const STORAGE_KEYS = {
   apiKey: 'rcg:apiKey',
@@ -24,22 +25,26 @@ export function reviveProvider(raw: unknown): Provider | null {
 
 export function reviveHistory(raw: unknown): string[] | null {
   if (!Array.isArray(raw)) return null;
-  return raw.filter((item): item is string => typeof item === 'string');
+  const strings = raw.filter((item): item is string => typeof item === 'string');
+  return [...new Set(strings)].slice(0, MAX_HISTORY);
 }
 
 export function reviveComponents(raw: unknown): GeneratedComponent[] | null {
   if (!Array.isArray(raw)) return null;
 
   const components: GeneratedComponent[] = [];
+  const seenIds = new Set<string>();
   for (const item of raw) {
     if (typeof item !== 'object' || item === null) continue;
     const { id, prompt, code, createdAt } = item as Record<string, unknown>;
     if (typeof id !== 'string' || typeof prompt !== 'string' || typeof code !== 'string') continue;
     if (typeof createdAt !== 'string') continue;
+    if (seenIds.has(id)) continue;
 
     const date = new Date(createdAt);
     if (Number.isNaN(date.getTime())) continue;
+    seenIds.add(id);
     components.push({ id, prompt, code, createdAt: date });
   }
-  return components;
+  return components.slice(0, MAX_COMPONENTS);
 }
