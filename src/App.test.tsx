@@ -17,9 +17,17 @@ const stubFetch = (generate: () => unknown) =>
     }),
   );
 
+const encoder = new TextEncoder();
+const line = (event: unknown) => encoder.encode(JSON.stringify(event) + '\n');
+
 const generateOk = () => ({
   ok: true,
-  json: async () => ({ code: 'const A = () => null;\nrender(<A />);' }),
+  body: new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(line({ type: 'done', code: 'const A = () => null;\nrender(<A />);' }));
+      controller.close();
+    },
+  }),
 });
 
 beforeEach(() => {
@@ -96,6 +104,52 @@ describe('App 상태 영속화', () => {
     render(<App />);
 
     expect(screen.getByRole('button', { name: '지난번 프롬프트' })).toBeInTheDocument();
+  });
+
+  describe('스트리밍 UX', () => {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+
+    const startGenerating = () => {
+      stubFetch(() => ({
+        ok: true,
+        body: new ReadableStream<Uint8Array>({ start: (c) => (controller = c) }),
+      }));
+      sessionStorage.setItem(STORAGE_KEYS.apiKey, JSON.stringify('AIza-key'));
+      render(<App />);
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: '카드' } });
+      fireEvent.click(screen.getByRole('button', { name: '컴포넌트 생성' }));
+    };
+
+    it('생성 중에는 생성된 컴포넌트 섹션에 코드 탭이 활성화된다', async () => {
+      startGenerating();
+
+      const codeTab = await screen.findByRole('button', { name: '코드' });
+
+      expect(screen.getByRole('heading', { name: '생성된 컴포넌트' })).toBeInTheDocument();
+      expect(codeTab).toHaveClass('tab--active');
+    });
+
+    it('LLM이 생성하는 코드를 실시간으로 보여준다', async () => {
+      startGenerating();
+      await screen.findByRole('button', { name: '코드' });
+
+      controller.enqueue(line({ type: 'progress', code: 'const Live = () => null;' }));
+
+      expect(await screen.findByText('const Live = () => null;')).toBeInTheDocument();
+    });
+
+    it('생성이 완료되면 미리보기 탭으로 전환한다', async () => {
+      startGenerating();
+      await screen.findByRole('button', { name: '코드' });
+
+      controller.enqueue(line({ type: 'done', code: 'const A = () => null;\nrender(<A />);' }));
+      controller.close();
+
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: '미리보기' })).toHaveClass('tab--active'),
+      );
+      expect(screen.getByRole('button', { name: '코드' })).not.toHaveClass('tab--active');
+    });
   });
 
   it('브라우저 저장 공간이 부족해 목록 저장에 실패하면 경고를 보여준다', async () => {
