@@ -27,6 +27,25 @@ describe('PromptInput', () => {
     expect(screen.getByRole('button', { name: '생성 중...' })).toBeDisabled();
   });
 
+  describe('최근 프롬프트', () => {
+    it('히스토리가 없으면 섹션을 보여주지 않는다', () => {
+      render(<PromptInput onGenerate={vi.fn()} isLoading={false} />);
+      expect(screen.queryByText('최근 프롬프트')).not.toBeInTheDocument();
+    });
+
+    it('히스토리 항목을 버튼으로 보여주고, 누르면 입력창에 채운다', async () => {
+      const user = userEvent.setup();
+      render(
+        <PromptInput onGenerate={vi.fn()} isLoading={false} history={['첫 번째', '두 번째']} />,
+      );
+
+      expect(screen.getByText('최근 프롬프트')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: '두 번째' }));
+
+      expect(screen.getByRole('textbox')).toHaveValue('두 번째');
+    });
+  });
+
   describe('길이 제한', () => {
     const typeLength = (length: number) =>
       fireEvent.change(screen.getByRole('textbox'), { target: { value: '가'.repeat(length) } });

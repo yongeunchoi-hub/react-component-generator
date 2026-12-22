@@ -2,6 +2,9 @@ import { useState, useEffect } from 'react';
 import { PromptInput } from './components/PromptInput';
 import { ComponentCard } from './components/ComponentCard';
 import { useComponentGenerator } from './hooks/useComponentGenerator';
+import { usePersistentState } from './hooks/usePersistentState';
+import { STORAGE_KEYS, reviveString, reviveProvider, reviveHistory } from './utils/persisted';
+import { addToHistory } from './utils/promptHistory';
 import type { Provider } from './types';
 import './App.css';
 
@@ -11,14 +14,27 @@ const PROVIDER_CONFIG = {
 } as const;
 
 function App() {
-  const [apiKey, setApiKey] = useState('');
+  // API 키는 탭을 닫으면 지워지는 sessionStorage에만 둔다. 생성된 코드와 같은 페이지에서 실행되므로
+  // 디스크에 오래 남는 localStorage에 두지 않는다.
+  const [apiKey, setApiKey] = usePersistentState(STORAGE_KEYS.apiKey, '', reviveString, {
+    storage: 'session',
+  });
   const [showKey, setShowKey] = useState(false);
-  const [provider, setProvider] = useState<Provider>('google');
+  const [provider, setProvider] = usePersistentState<Provider>(
+    STORAGE_KEYS.provider,
+    'google',
+    reviveProvider,
+  );
+  const [promptHistory, setPromptHistory] = usePersistentState<string[]>(
+    STORAGE_KEYS.promptHistory,
+    [],
+    reviveHistory,
+  );
   const [envKeys, setEnvKeys] = useState<Record<Provider, boolean>>({
     anthropic: false,
     google: false,
   });
-  const { components, isLoading, error, generate, removeComponent, clearAll } =
+  const { components, isLoading, error, persistFailed, generate, removeComponent, clearAll } =
     useComponentGenerator();
 
   useEffect(() => {
@@ -35,7 +51,11 @@ function App() {
       alert(`${PROVIDER_CONFIG[provider].label} API 키를 입력하거나 .env에 설정해주세요.`);
       return;
     }
-    generate(prompt, apiKey || undefined, provider);
+    // 히스토리에는 생성에 성공한 프롬프트만 남긴다. 실패한 요청(잘못된 키, 네트워크 오류)까지 쌓이면
+    // 새로고침 후에도 쓸모없는 항목이 계속 보인다. 재시도는 입력창 내용이 그대로라 다시 쓸 필요가 없다.
+    generate(prompt, apiKey || undefined, provider).then((ok) => {
+      if (ok) setPromptHistory((prev) => addToHistory(prev, prompt));
+    });
   };
 
   const handleProviderChange = (newProvider: Provider) => {
@@ -72,7 +92,11 @@ function App() {
             <span className="win-ctrl" aria-hidden="true" />
           </div>
           <div className="win-body">
-            <PromptInput onGenerate={handleGenerate} isLoading={isLoading} />
+            <PromptInput
+              onGenerate={handleGenerate}
+              isLoading={isLoading}
+              history={promptHistory}
+            />
           </div>
         </section>
 
@@ -131,6 +155,15 @@ function App() {
       {error && (
         <div className="error-banner">
           <p>{error}</p>
+        </div>
+      )}
+
+      {persistFailed && (
+        <div className="warn-banner" role="status">
+          <p>
+            브라우저 저장 공간이 부족해 컴포넌트 목록을 저장하지 못했습니다. 새로고침하면 최근 항목이
+            사라질 수 있으니, 필요 없는 컴포넌트를 삭제해 주세요.
+          </p>
         </div>
       )}
 

@@ -17,6 +17,7 @@
 ### Immutable
 
 - API 키 값을 클라이언트 응답에 절대 포함하지 마라. `/api/config`는 키 존재 여부(`!!ENV_KEYS.x`)만 boolean으로 반환한다 (server/index.ts:147-157). 키 값, 키가 들어간 URL을 응답/에러 메시지에 넣지 마라.
+- 브라우저에서 API 키는 `sessionStorage`에만 저장한다 (src/App.tsx 의 `usePersistentState` 호출, `storage: 'session'`). 생성된 AI 코드가 react-live로 같은 페이지에서 실행되므로 `localStorage`에 키를 두지 마라.
 - 서버 포트 3002는 두 곳에 있다: server/index.ts:139 와 vite.config.ts:11 의 proxy target. 하나만 바꾸면 프론트가 API에 닿지 않는다. 항상 함께 수정한다.
 - `.env`는 커밋하지 마라 (.gitignore에서 제외 중). 키를 코드에 하드코딩하지 마라.
 
