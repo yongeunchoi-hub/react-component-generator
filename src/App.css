@@ -217,6 +217,44 @@ h2 {
   line-height: 1.7;
 }
 
+.prompt-field {
+  min-width: 0;
+}
+
+.prompt-field .prompt-textarea {
+  display: block;
+}
+
+.prompt-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.prompt-error {
+  color: var(--danger);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.prompt-counter {
+  margin-left: auto;
+  color: var(--ink-soft);
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}
+
+.prompt-counter--over {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.prompt-textarea[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
 .prompt-textarea::placeholder,
 .api-key-field input::placeholder {
   color: #85819b;
