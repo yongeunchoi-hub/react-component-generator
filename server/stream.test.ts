@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createSseParser, extractAnthropicText, extractGoogleText, readTextDeltas, toStreamEvents } from './stream'
+import { createSseParser, extractAnthropicText, extractGoogleText, readTextDeltas, toStreamEvents, withIdleTimeout } from './stream'
 
 const bodyOf = (...chunks: string[]) =>
   new ReadableStream<Uint8Array>({
@@ -223,5 +223,60 @@ describe('extractGoogleText', () => {
 
   it('JSON이 아닌 페이로드는 빈 문자열을 돌려준다', () => {
     expect(extractGoogleText('oops')).toBe('')
+  })
+})
+
+describe('withIdleTimeout', () => {
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+  async function* spaced(gapMs: number, ...texts: string[]) {
+    for (const text of texts) {
+      await sleep(gapMs)
+      yield text
+    }
+  }
+
+  async function* stalled() {
+    yield 'first'
+    await new Promise(() => {}) // 영원히 응답 없음
+  }
+
+  const drain = async (iterable: AsyncIterable<string>) => {
+    const out: string[] = []
+    for await (const text of iterable) out.push(text)
+    return out
+  }
+
+  it('조각이 제때 오면 그대로 전달한다', async () => {
+    const result = await drain(withIdleTimeout(spaced(5, 'a', 'b'), 200, () => {}))
+
+    expect(result).toEqual(['a', 'b'])
+  })
+
+  it('전체 시간이 길어도 조각 사이 간격이 짧으면 끊지 않는다', async () => {
+    const result = await drain(
+      withIdleTimeout(spaced(25, 'a', 'b', 'c', 'd'), 60, () => {}),
+    )
+
+    expect(result).toEqual(['a', 'b', 'c', 'd'])
+  })
+
+  it('조각이 멈추면 지연 안내 에러를 던진다', async () => {
+    await expect(drain(withIdleTimeout(stalled(), 30, () => {}))).rejects.toThrow('지연')
+  })
+
+  it('타임아웃이 나면 onTimeout을 호출해 업스트림을 끊게 한다', async () => {
+    let called = 0
+    await drain(withIdleTimeout(stalled(), 30, () => called++)).catch(() => {})
+
+    expect(called).toBe(1)
+  })
+
+  it('정상 종료 뒤에는 onTimeout을 호출하지 않는다', async () => {
+    let called = 0
+    await drain(withIdleTimeout(spaced(1, 'a'), 30, () => called++))
+    await sleep(60)
+
+    expect(called).toBe(0)
   })
 })

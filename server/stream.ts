@@ -133,3 +133,39 @@ export async function* toStreamEvents(deltas: AsyncIterable<string>): AsyncGener
     yield { type: 'error', error: toUserError(err instanceof Error ? err.message : 'Unknown error').message };
   }
 }
+
+/**
+ * 조각 사이 무응답이 ms를 넘으면 에러를 던진다. 스트림 전체 시간이 아니라 "마지막 조각 이후" 시간만 잰다.
+ * 타임아웃 시 onTimeout을 호출해 호출자가 업스트림 요청을 중단(abort)하게 한다.
+ */
+export async function* withIdleTimeout(
+  source: AsyncIterable<string>,
+  ms: number,
+  onTimeout: () => void,
+): AsyncGenerator<string> {
+  const iterator = source[Symbol.asyncIterator]();
+  try {
+    for (;;) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          onTimeout();
+          reject(new Error('응답이 지연되어 생성을 중단했습니다. 다시 시도해주세요.'));
+        }, ms);
+      });
+
+      let result: IteratorResult<string>;
+      try {
+        result = await Promise.race([iterator.next(), timeout]);
+      } finally {
+        clearTimeout(timer);
+      }
+
+      if (result.done) return;
+      yield result.value;
+    }
+  } finally {
+    // 멈춘 next()가 있으면 return()이 그 뒤에 큐잉되므로 기다리지 않는다. 정리는 onTimeout의 abort가 맡는다.
+    void iterator.return?.(undefined)?.catch?.(() => {});
+  }
+}
