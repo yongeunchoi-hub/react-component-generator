@@ -146,6 +146,166 @@ describe('useComponentGenerator 스트리밍', () => {
 
     expect(ok).toBe(false);
     expect(result.current.components).toHaveLength(0);
+    expect(result.current.error).toBe('응답이 끝나기 전에 연결이 끊겼습니다. 다시 시도해주세요.');
+  });
+
+  it('마지막 done 이벤트가 개행 없이 끝나도 성공으로 처리한다', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(JSON.stringify({ type: 'done', code: 'render(<B />);' })));
+            controller.close();
+          },
+        }),
+      })),
+    );
+    const { result } = renderHook(() => useComponentGenerator());
+
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.generate('카드', undefined, 'google');
+    });
+
+    expect(ok).toBe(true);
+    expect(result.current.components[0].code).toBe('render(<B />);');
+  });
+
+  it('스트림 도중 error 이벤트가 오면 응답 읽기를 취소한다', async () => {
+    const cancel = vi.fn();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(JSON.stringify({ type: 'error', error: '실패' }) + '\n'));
+          },
+          cancel,
+        }),
+      })),
+    );
+    const { result } = renderHook(() => useComponentGenerator());
+
+    await act(() => result.current.generate('카드', undefined, 'google'));
+
+    expect(cancel).toHaveBeenCalled();
+  });
+
+  it('요청에 AbortSignal을 전달한다', async () => {
+    stubFetchOk();
+    const { result } = renderHook(() => useComponentGenerator());
+
+    await act(() => result.current.generate('카드', undefined, 'google'));
+
+    const init = vi.mocked(fetch).mock.calls[0][1] as RequestInit;
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+});
+
+describe('useComponentGenerator 중복 호출과 취소', () => {
+  // abort 신호를 따르는 fetch 목. 스트림은 테스트가 직접 닫을 때까지 열려 있다.
+  const stubPendingFetch = () => {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const body = new ReadableStream<Uint8Array>({ start: (c) => (controller = c) });
+        init.signal?.addEventListener('abort', () => {
+          try {
+            controller.error(new DOMException('Aborted', 'AbortError'));
+          } catch {
+            // 이미 닫힌 스트림
+          }
+        });
+        return { ok: true, body };
+      }),
+    );
+    return {
+      finish: (code: string) => {
+        controller.enqueue(encoder.encode(JSON.stringify({ type: 'done', code }) + '\n'));
+        controller.close();
+      },
+    };
+  };
+
+  it('생성 중에 다시 호출하면 두 번째 호출은 요청 없이 false를 돌려준다', async () => {
+    const stream = stubPendingFetch();
+    const { result } = renderHook(() => useComponentGenerator());
+
+    let first!: Promise<boolean>;
+    act(() => {
+      first = result.current.generate('첫 번째', undefined, 'google');
+    });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+
+    let second: boolean | undefined;
+    await act(async () => {
+      second = await result.current.generate('두 번째', undefined, 'google');
+    });
+
+    expect(second).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      stream.finish('render(<A />);');
+      await first;
+    });
+  });
+
+  it('중복 호출이 첫 번째 요청의 로딩 상태를 끄지 않는다', async () => {
+    const stream = stubPendingFetch();
+    const { result } = renderHook(() => useComponentGenerator());
+
+    let first!: Promise<boolean>;
+    act(() => {
+      first = result.current.generate('첫 번째', undefined, 'google');
+    });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await act(() => result.current.generate('두 번째', undefined, 'google'));
+
+    expect(result.current.isLoading).toBe(true);
+
+    await act(async () => {
+      stream.finish('render(<A />);');
+      await first;
+    });
+
+    expect(result.current.components).toHaveLength(1);
+    expect(result.current.components[0].prompt).toBe('첫 번째');
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('완료된 뒤에는 다시 생성할 수 있다', async () => {
+    stubFetchOk();
+    const { result } = renderHook(() => useComponentGenerator());
+
+    await act(() => result.current.generate('첫 번째', undefined, 'google'));
+    stubFetchOk();
+    let again: boolean | undefined;
+    await act(async () => {
+      again = await result.current.generate('두 번째', undefined, 'google');
+    });
+
+    expect(again).toBe(true);
+    expect(result.current.components).toHaveLength(2);
+  });
+
+  it('생성 중에 언마운트하면 진행 중인 요청을 abort한다', async () => {
+    stubPendingFetch();
+    const { result, unmount } = renderHook(() => useComponentGenerator());
+
+    act(() => {
+      void result.current.generate('카드', undefined, 'google');
+    });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    const init = vi.mocked(fetch).mock.calls[0][1] as RequestInit;
+
+    unmount();
+
+    expect(init.signal?.aborted).toBe(true);
   });
 });
 

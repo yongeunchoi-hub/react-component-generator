@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import type { GeneratedComponent, Provider } from '../types';
 import { usePersistentState } from './usePersistentState';
 import { STORAGE_KEYS, MAX_COMPONENTS, reviveComponents } from '../utils/persisted';
@@ -23,7 +23,10 @@ type StreamEvent =
   | { type: 'done'; code: string }
   | { type: 'error'; error: string };
 
-/** 서버의 NDJSON 스트림을 끝까지 읽어 최종 코드를 돌려준다. 진행 중인 코드는 onProgress로 알린다. */
+/**
+ * 서버의 NDJSON 스트림을 끝까지 읽어 최종 코드를 돌려준다. 진행 중인 코드는 onProgress로 알린다.
+ * 어떤 이유로 끝나든 응답 읽기는 취소해 연결을 정리한다.
+ */
 async function readStream(
   body: ReadableStream<Uint8Array>,
   onProgress: (code: string) => void,
@@ -33,15 +36,24 @@ async function readStream(
   const parse = createNdjsonParser();
   let finalCode: string | null = null;
 
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-
-    for (const event of parse(decoder.decode(value, { stream: true })) as StreamEvent[]) {
+  const handle = (events: unknown[]) => {
+    for (const event of events as StreamEvent[]) {
       if (event.type === 'progress') onProgress(event.code);
       else if (event.type === 'done') finalCode = event.code;
       else if (event.type === 'error') throw new Error(event.error);
     }
+  };
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      handle(parse(decoder.decode(value, { stream: true })));
+    }
+    // 마지막 줄이 개행 없이 끝났을 수 있으므로 남은 버퍼를 비운다.
+    handle(parse(decoder.decode() + '\n'));
+  } finally {
+    await reader.cancel().catch(() => {});
   }
 
   if (finalCode === null) {
@@ -62,8 +74,17 @@ export function useComponentGenerator(): UseComponentGeneratorReturn {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [streamingCode, setStreamingCode] = useState('');
+  // 진행 중인 요청. 중복 호출을 막고, 언마운트 시 요청을 취소하는 데 쓴다.
+  const inFlightRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => inFlightRef.current?.abort(), []);
 
   const generate = useCallback(async (prompt: string, apiKey: string | undefined, provider: Provider) => {
+    // 이미 생성 중이면 무시한다. 두 요청이 겹치면 먼저 끝난 쪽이 상대의 로딩 상태를 꺼 버린다.
+    if (inFlightRef.current) return false;
+    const controller = new AbortController();
+    inFlightRef.current = controller;
+
     setIsLoading(true);
     setError(null);
     setStreamingCode('');
@@ -71,6 +92,7 @@ export function useComponentGenerator(): UseComponentGeneratorReturn {
     try {
       const res = await fetch('/api/generate-stream', {
         method: 'POST',
+        signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt, ...(apiKey && { apiKey }), provider }),
       });
@@ -93,10 +115,13 @@ export function useComponentGenerator(): UseComponentGeneratorReturn {
       setComponents((prev) => [newComponent, ...prev].slice(0, MAX_COMPONENTS));
       return true;
     } catch (err) {
+      // 언마운트 등으로 취소된 요청은 오류로 표시하지 않는다.
+      if (controller.signal.aborted) return false;
       const message = err instanceof Error ? err.message : 'Unknown error';
       setError(message);
       return false;
     } finally {
+      inFlightRef.current = null;
       setStreamingCode('');
       setIsLoading(false);
     }
