@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { usePersistentState } from './usePersistentState';
 
@@ -37,5 +37,70 @@ describe('usePersistentState', () => {
       usePersistentState('k', 'init', (raw) => (typeof raw === 'string' ? raw : null)),
     );
     expect(result.current[0]).toBe('init');
+  });
+
+  it('revive가 거부한 저장값을 마운트만으로 덮어쓰지 않는다', () => {
+    localStorage.setItem('k', JSON.stringify(123));
+
+    renderHook(() =>
+      usePersistentState('k', 'init', (raw) => (typeof raw === 'string' ? raw : null)),
+    );
+
+    expect(localStorage.getItem('k')).toBe('123');
+  });
+
+  it('값이 바뀐 뒤에는 거부됐던 저장값도 새 값으로 교체한다', () => {
+    localStorage.setItem('k', JSON.stringify(123));
+    const { result } = renderHook(() =>
+      usePersistentState('k', 'init', (raw) => (typeof raw === 'string' ? raw : null)),
+    );
+
+    act(() => result.current[1]('new'));
+
+    expect(localStorage.getItem('k')).toBe('"new"');
+  });
+
+  it('storage 옵션을 주면 그 저장소를 쓴다', () => {
+    sessionStorage.setItem('k', JSON.stringify('세션 값'));
+    const { result } = renderHook(() =>
+      usePersistentState('k', 'init', undefined, { storage: 'session' }),
+    );
+    expect(result.current[0]).toBe('세션 값');
+
+    act(() => result.current[1]('바뀐 값'));
+
+    expect(sessionStorage.getItem('k')).toBe('"바뀐 값"');
+    expect(localStorage.getItem('k')).toBeNull();
+  });
+
+  describe('저장 결과 알림', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('저장에 성공하면 onSaveResult(true)를 호출한다', () => {
+      const onSaveResult = vi.fn();
+      const { result } = renderHook(() =>
+        usePersistentState('k', 'init', undefined, { onSaveResult }),
+      );
+
+      act(() => result.current[1]('changed'));
+
+      expect(onSaveResult).toHaveBeenLastCalledWith(true);
+    });
+
+    it('저장에 실패하면 onSaveResult(false)를 호출한다', () => {
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('quota');
+      });
+      const onSaveResult = vi.fn();
+      const { result } = renderHook(() =>
+        usePersistentState('k', 'init', undefined, { onSaveResult }),
+      );
+
+      act(() => result.current[1]('changed'));
+
+      expect(onSaveResult).toHaveBeenLastCalledWith(false);
+    });
   });
 });

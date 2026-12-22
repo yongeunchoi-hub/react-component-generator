@@ -7,6 +7,9 @@ export const STORAGE_KEYS = {
   components: 'rcg:components',
 };
 
+/** 목록에 보관하는 컴포넌트 최대 개수. 넘으면 가장 오래된 것부터 버린다. */
+export const MAX_COMPONENTS = 30;
+
 const PROVIDERS: readonly Provider[] = ['anthropic', 'google'];
 
 // 저장소의 값은 사용자가 직접 고칠 수 있으므로, 읽은 값은 형식을 검증한 뒤에만 쓴다.

@@ -38,6 +38,22 @@ describe('loadFromStorage', () => {
   });
 });
 
+describe('저장소 선택 (sessionStorage)', () => {
+  it('지정한 저장소에서 읽는다', () => {
+    sessionStorage.setItem('k', JSON.stringify('세션 값'));
+    localStorage.setItem('k', JSON.stringify('로컬 값'));
+
+    expect(loadFromStorage('k', 'basic', undefined, 'session')).toBe('세션 값');
+  });
+
+  it('지정한 저장소에만 쓴다', () => {
+    saveToStorage('k', 'v', 'session');
+
+    expect(sessionStorage.getItem('k')).toBe('"v"');
+    expect(localStorage.getItem('k')).toBeNull();
+  });
+});
+
 describe('saveToStorage', () => {
   it('값을 JSON으로 저장하고 true를 돌려준다', () => {
     expect(saveToStorage('k', { a: 1 })).toBe(true);
